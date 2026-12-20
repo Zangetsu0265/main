@@ -311,7 +311,7 @@ fn test_set_timelock_min_delay() {
     let default_delay = client.get_timelock_min_delay_secs();
     assert_eq!(default_delay, DEFAULT_TIMELOCK_MIN_DELAY_SECS);
 
-    let new_delay = 3600u64; // 1 hour
+    let new_delay = DEFAULT_TIMELOCK_MIN_DELAY_SECS + 3600; // increase is immediate
     client.set_timelock_min_delay_secs(&admin, &new_delay);
 
     let updated_delay = client.get_timelock_min_delay_secs();
@@ -328,6 +328,40 @@ fn test_cannot_set_zero_timelock_delay() {
         client.set_timelock_min_delay_secs(&admin, &0u64);
     }));
     assert!(result.is_err(), "zero delay should be rejected");
+}
+
+#[test]
+fn test_cannot_directly_decrease_timelock_delay() {
+    let (env, admin) = setup_env();
+    let client = HarpocratesRegistryClient::new(&env, &env.register(HarpocratesRegistry, ()));
+    client.init(&admin);
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        client.set_timelock_min_delay_secs(&admin, &(DEFAULT_TIMELOCK_MIN_DELAY_SECS - 1));
+    }));
+    assert!(result.is_err(), "direct decrease should be rejected");
+}
+
+#[test]
+fn test_timelocked_proposal_to_lower_timelock_delay() {
+    let (env, admin) = setup_env();
+    let client = HarpocratesRegistryClient::new(&env, &env.register(HarpocratesRegistry, ()));
+    client.init(&admin);
+
+    let new_delay = DEFAULT_TIMELOCK_MIN_DELAY_SECS - 3600;
+    let proposal_id = client.propose_timelocked_action(
+        &admin,
+        &(ProposalAction::SetTimelockMinDelay as u32),
+        &admin,
+        &ttl_payload(&env, new_delay),
+    );
+
+    advance_time(&env, DEFAULT_TIMELOCK_MIN_DELAY_SECS + 1);
+
+    let executor = Address::generate(&env);
+    client.execute_timelocked_proposal(&executor, &proposal_id);
+
+    assert_eq!(client.get_timelock_min_delay_secs(), new_delay);
 }
 
 #[test]
