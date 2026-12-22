@@ -28,7 +28,7 @@ Action kinds represent the administrative operations supported by the timelock m
 | `6` | `UpgradeWasm` | Unused (arbitrary `Address`, e.g. admin address) | 32-byte uploaded Wasm hash (`BytesN<32>`) | Calls `env.deployer().update_current_contract_wasm(new_wasm_hash)`. Updates `DataKey::WasmHash` and emits `ContractUpgraded { old_wasm_hash, new_wasm_hash }`. |
 | `7` | `SetTimelockMinDelay` | Unused (arbitrary `Address`) | Big-endian `u64` delay in seconds encoded in the first 8 bytes (`payload[..8]`), zero-padded to 32 bytes | Updates `DataKey::TimelockMinDelay` to the decoded `u64` seconds value. Emits `TimelockMinDelaySet`. |
 
-> \* **Note on Action Kinds**: Action kind 5 is unassigned for proposals. `propose_timelocked_action` allows kinds `1..=4` and `6` (`action == 0 || action > 6 || action == 5` panics with `InvalidProposalAction`). Furthermore, Action kind 6 (`UpgradeWasm`) cannot be executed via `emergency_execute_timelock`.
+> \* **Note on Action Kinds**: Action kind 5 is unassigned for proposals. `propose_timelocked_action` allows kinds `1..=4`, `6` and `7` (`action == 0 || action > 7 || action == 5` panics with `InvalidProposalAction`). Action kinds 6 (`UpgradeWasm`) and 7 (`SetTimelockMinDelay`) cannot be executed via `emergency_execute_timelock`, and a kind 7 payload outside `1..=MAX_TIMELOCK_MIN_DELAY_SECS` is rejected with `InvalidTimelockDelay` at proposal time.
 
 ---
 
@@ -40,7 +40,7 @@ Action kinds represent the administrative operations supported by the timelock m
   - Must satisfy: `delay_secs > 0` and `delay_secs <= MAX_TIMELOCK_MIN_DELAY_SECS`.
   - Violations panic with `RegistryError::InvalidTimelockDelay` (Code `38`).
   - **Increases** (`delay_secs >= current_delay`) take effect immediately.
-  - **Decreases** (`delay_secs < current_delay`) are rejected with `RegistryError::TimelockDecreaseRequiresProposal` (Code `40`); they must instead be routed through a timelocked `SetTimelockMinDelay` proposal (action kind `7`).
+  - **Decreases** (`delay_secs < current_delay`) are rejected with `RegistryError::TimelockDecreaseRequiresProposal` (Code `120`); they must instead be routed through a timelocked `SetTimelockMinDelay` proposal (action kind `7`).
   - Emits event: `TimelockMinDelaySet`.
 - **Querying Delay**: `get_timelock_min_delay_secs()` returns the configured or default delay in seconds.
 
@@ -128,7 +128,7 @@ Action kinds represent the administrative operations supported by the timelock m
 | `37` | `ProposalsSaturated` | Resource | Active pending proposal count reached `MAX_PENDING_TIMELOCK_PROPOSALS` (`16`). |
 | `38` | `InvalidTimelockDelay` | Malformed | Delay is `0` or exceeds `MAX_TIMELOCK_MIN_DELAY_SECS` (`604_800` seconds / 7 days). |
 | `39` | `AlreadyCancelled` | State | Attempted cancellation of a proposal that is already cancelled. |
-| `40` | `TimelockDecreaseRequiresProposal` | State | Attempted direct decrease of the timelock minimum delay via `set_timelock_min_delay_secs`; decreases must be routed through a timelocked `SetTimelockMinDelay` proposal. |
+| `120` | `TimelockDecreaseRequiresProposal` | State | Attempted direct decrease of the timelock minimum delay via `set_timelock_min_delay_secs`; decreases must be routed through a timelocked `SetTimelockMinDelay` proposal. |
 
 ---
 
