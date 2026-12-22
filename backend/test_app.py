@@ -153,9 +153,9 @@ class AppHardeningTest(unittest.TestCase):
     def test_verify_batch_success(self) -> None:
         video_hash = "1" * 64
         proof_id = "2" * 64
-        app_module.db.insert_proof_event(event_type="extract", video_hash=video_hash, proof_id=proof_id, tx_status="confirmed")
-        
-        response = self.client.post("/api/proofs/verify-batch", json={"proofs": [{"videoHash": video_hash}]})
+        events = [{"event_type": "extract", "video_hash": video_hash, "proof_id": proof_id, "tx_status": "confirmed"}]
+        with patch("app.find_proof_events_by_video", return_value=(events, None)):
+            response = self.client.post("/api/proofs/verify-batch", json={"proofs": [{"videoHash": video_hash}]})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["results"][0]["status"], "verified")
 
@@ -179,6 +179,31 @@ class AppHardeningTest(unittest.TestCase):
             response = self.client.post("/api/proofs/verify-batch", json={"proofs": [{"videoHash": "1" * 64}]})
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json["results"][0]["status"], "dependency_failure")
+
+    def test_verify_batch_matches_proof_id_case_insensitively(self) -> None:
+        video_hash = "a" * 64
+        stored_proof_id = "B" * 64
+        events = [{"proof_id": stored_proof_id, "tx_status": "confirmed"}]
+        with patch("app.find_proof_events_by_video", return_value=(events, None)):
+            response = self.client.post(
+                "/api/proofs/verify-batch",
+                json={"proofs": [{"videoHash": video_hash.upper(), "proofId": "b" * 64}]},
+            )
+        self.assertEqual(response.status_code, 200)
+        result = response.json["results"][0]
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["videoHash"], video_hash)
+        self.assertEqual(result["proofId"], "b" * 64)
+
+    def test_verify_batch_mismatched_proof_id_is_not_found(self) -> None:
+        events = [{"proof_id": "c" * 64, "tx_status": "confirmed"}]
+        with patch("app.find_proof_events_by_video", return_value=(events, None)):
+            response = self.client.post(
+                "/api/proofs/verify-batch",
+                json={"proofs": [{"videoHash": "a" * 64, "proofId": "D" * 64}]},
+            )
+        self.assertEqual(response.json["results"][0]["status"], "not_found")
+
     def setUp(self) -> None:
         metrics_collector.reset()
         self.client = app_module.app.test_client()
